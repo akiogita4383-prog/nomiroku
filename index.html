@@ -56,7 +56,8 @@
     position:sticky; top:0; z-index:20;
     background:linear-gradient(180deg, var(--bg) 70%, rgba(21,17,12,0.85) 100%);
     backdrop-filter:blur(6px);
-    padding:22px 20px 14px;
+    /* iPhoneの状態バー・ノッチ領域を避ける（ホーム画面アプリでは画面全体を使うため） */
+    padding:calc(22px + env(safe-area-inset-top)) 20px 14px;
     border-bottom:1px solid var(--border);
   }
   .brand{ display:flex; align-items:baseline; gap:10px; }
@@ -139,7 +140,7 @@
 
   /* ---------- FAB ---------- */
   .fab{
-    position:fixed; right:20px; bottom:26px; z-index:30;
+    position:fixed; right:20px; bottom:calc(26px + env(safe-area-inset-bottom)); z-index:30;
     width:58px; height:58px; border-radius:50%;
     background:linear-gradient(155deg, var(--gold-bright), var(--gold));
     color:#1c1408; border:none; font-size:28px; font-weight:600;
@@ -355,7 +356,7 @@
     </ol>
     <div style="margin-top:10px">すでに記録がある端末に読み込んでも、今ある記録は消えません。足りない記録だけが追加されます。</div>
   </div>
-  <div class="backup-ver">呑み録 v4</div>
+  <div class="backup-ver">呑み録 v5</div>
   <div style="height:calc(24px + env(safe-area-inset-bottom))"></div>
 </div>
 
