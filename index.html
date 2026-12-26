@@ -149,6 +149,29 @@
   }
   .fab:active{ transform:scale(0.94); }
 
+  /* ---------- Backup ---------- */
+  .backup-btn{
+    margin-left:auto; align-self:center; position:relative;
+    background:var(--surface); border:1px solid var(--border-strong); color:var(--gold-bright);
+    border-radius:16px; padding:6px 13px; font-size:12px; font-weight:600;
+    font-family:inherit; cursor:pointer; touch-action:manipulation; white-space:nowrap;
+  }
+  .backup-btn .badge{
+    display:none; position:absolute; top:-3px; right:-3px; width:10px; height:10px;
+    border-radius:50%; background:var(--danger); border:2px solid var(--bg);
+  }
+  .backup-note{ font-size:13px; line-height:1.85; color:var(--cream); }
+  .backup-status{
+    margin-top:14px; padding:12px 14px; background:var(--surface); border:1px solid var(--border);
+    border-radius:10px; font-size:12.5px; line-height:1.8; color:var(--muted); white-space:pre-line;
+  }
+  .backup-actions{ display:flex; flex-direction:column; gap:10px; margin-top:18px; }
+  .backup-actions .btn{ width:100%; flex:none; }
+  .backup-help{ margin-top:22px; font-size:12px; line-height:1.85; color:var(--muted); }
+  .backup-help b{ color:var(--cream); font-weight:600; }
+  .backup-help ol{ margin:8px 0 0; padding-left:20px; }
+  .backup-ver{ margin-top:18px; font-size:11px; color:var(--muted); opacity:.6; text-align:right; }
+
   /* ---------- Toast ---------- */
   #toast{
     position:fixed; left:50%; bottom:calc(30px + env(safe-area-inset-bottom)); z-index:60;
@@ -255,7 +278,7 @@
   <div class="brand">
     <h1 class="display">呑み録</h1>
     <span class="sub">TASTING&nbsp;NOTES</span>
-    <span class="sub" style="margin-left:auto;opacity:.55">v3</span>
+    <button class="backup-btn" id="backupBtn" type="button">バックアップ<span class="badge" id="backupBadge"></span></button>
   </div>
   <div class="stats-row">
     <div class="stat"><b id="statCount">0</b>記録</div>
@@ -310,6 +333,30 @@
     <button class="btn btn-ghost" id="cancelBtn">キャンセル</button>
     <button class="btn btn-primary" id="saveBtn">記録する</button>
   </div>
+</div>
+
+<!-- Backup Sheet -->
+<div class="sheet" id="backupSheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-title">バックアップと機種変更</div>
+  <div class="backup-note">記録と写真は、この端末のブラウザの中にだけ保存されています。機種変更や買い替えの前に書き出して、新しい端末で読み込んでください。</div>
+  <div class="backup-status" id="backupStatus"></div>
+  <div class="backup-actions">
+    <button class="btn btn-primary" id="exportBtn" type="button">バックアップを書き出す</button>
+    <button class="btn btn-ghost" id="importBtn" type="button">バックアップを読み込む</button>
+    <input type="file" id="importFile" accept="application/json,.json" style="display:none">
+  </div>
+  <div class="backup-help">
+    <b>機種変更の手順</b>
+    <ol>
+      <li>今の端末で「書き出す」を押し、ファイルを保存します（「ファイルに保存」、AirDrop、メール、LINEなど）。</li>
+      <li>新しい端末で、このアプリを同じURLで開きます。</li>
+      <li>「読み込む」を押して、保存したファイルを選びます。</li>
+    </ol>
+    <div style="margin-top:10px">すでに記録がある端末に読み込んでも、今ある記録は消えません。足りない記録だけが追加されます。</div>
+  </div>
+  <div class="backup-ver">呑み録 v4</div>
+  <div style="height:calc(24px + env(safe-area-inset-bottom))"></div>
 </div>
 
 <!-- Detail Sheet -->
@@ -427,12 +474,12 @@ async function reopenDB(){
   watchDB(db);
   return db;
 }
-async function dbExec(mode, fn){
+async function dbExec(mode, fn, timeout = DB_TIMEOUT){
   let lastErr;
   for(let attempt = 0; attempt < 2; attempt++){
     try{
       if(!db) await reopenDB();
-      return await withTimeout(dbRun(mode, fn), DB_TIMEOUT, 'db timeout');
+      return await withTimeout(dbRun(mode, fn), timeout, 'db timeout');
     }catch(e){
       lastErr = e;
       try{ if(db) db.close(); }catch(_){}
@@ -515,6 +562,11 @@ if(navigator.storage && navigator.storage.persist){
   navigator.storage.persist().catch(()=>{});
 }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+// 今日の日付（端末の時刻どおり）。toISOString()はUTCなので、日本では0〜9時に前日になってしまう
+function todayLocal(){
+  const d = new Date(), p = n=> String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;
+}
 
 /* ---------- Filter chips ---------- */
 function renderFilters(){
@@ -604,6 +656,7 @@ function renderAll(){
   renderFilters();
   renderStats();
   renderList();
+  updateBackupUI();
 }
 
 /* ---------- Overlay / Sheets ---------- */
@@ -619,6 +672,7 @@ function closeSheets(){
   overlay.classList.remove('open');
   editSheet.classList.remove('open');
   detailSheet.classList.remove('open');
+  backupSheet.classList.remove('open');
 }
 overlay.addEventListener('click', closeSheets);
 
@@ -653,7 +707,7 @@ function openEditForm(entry){
   pendingNewId = null;
   document.getElementById('editTitle').textContent = entry ? 'ラベルを編集' : '今日の一杯を記録';
   document.getElementById('fName').value = entry ? entry.name : '';
-  document.getElementById('fDate').value = entry ? entry.date : new Date().toISOString().slice(0,10);
+  document.getElementById('fDate').value = entry ? entry.date : todayLocal();
   document.getElementById('fSweet').value = entry ? entry.sweet : 3;
   document.getElementById('fMemo').value = entry ? entry.memo : '';
   currentType = entry ? entry.type : 'sake';
@@ -721,7 +775,7 @@ async function doSave(){
     showToast('写真を処理中です。少し待ってからもう一度押してください');
     return;
   }
-  const date = document.getElementById('fDate').value || new Date().toISOString().slice(0,10);
+  const date = document.getElementById('fDate').value || todayLocal();
   const memo = document.getElementById('fMemo').value.trim();
   const sweet = parseInt(document.getElementById('fSweet').value);
 
@@ -807,6 +861,177 @@ document.getElementById('dDeleteBtn').addEventListener('click', async ()=>{
   closeSheets();
   renderAll();
 });
+
+/* ---------- Backup / 機種変更 ---------- */
+// 記録はこの端末のブラウザ内だけにあるので、ファイルに書き出して別の端末に移せるようにする。
+// ファイル形式: {app:'nomiroku', version:1, exportedAt, entries:[…写真つき…]}
+const BACKUP_KEY = 'nomiroku_last_backup';
+const BACKUP_DUE_DAYS = 30;
+const SAFE_ID   = /^[A-Za-z0-9_-]{1,64}$/;
+const SAFE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_IMG  = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
+const backupSheet = document.getElementById('backupSheet');
+let backupBusy = false;
+
+function getLastBackup(){ try{ return localStorage.getItem(BACKUP_KEY); }catch(e){ return null; } }
+function setLastBackup(){ try{ localStorage.setItem(BACKUP_KEY, new Date().toISOString()); }catch(e){} }
+
+function backupIsDue(){
+  if(entries.length === 0) return false;
+  const last = getLastBackup();
+  if(!last) return true;
+  const t = new Date(last).getTime();
+  return isNaN(t) || (Date.now() - t) > BACKUP_DUE_DAYS * 24 * 3600 * 1000;
+}
+function updateBackupUI(){
+  const badge = document.getElementById('backupBadge');
+  if(badge) badge.style.display = backupIsDue() ? 'block' : 'none';
+  const st = document.getElementById('backupStatus');
+  if(!st) return;
+  const withPhoto = entries.filter(e=> e.photo).length;
+  const last = getLastBackup();
+  const d = last ? new Date(last) : null;
+  const lastStr = (d && !isNaN(d)) ? `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}` : 'まだ書き出していません';
+  st.textContent = `記録 ${entries.length}件（写真つき ${withPhoto}件）\n最終バックアップ: ${lastStr}`;
+}
+
+function backupFileName(){
+  const d = new Date(), p = n=> String(n).padStart(2,'0');
+  return `nomiroku-backup-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}.json`;
+}
+
+async function exportBackup(){
+  if(backupBusy) return;
+  if(entries.length === 0){ showToast('まだ記録がありません'); return; }
+  backupBusy = true;
+  const btn = document.getElementById('exportBtn');
+  btn.disabled = true; btn.textContent = '書き出し中…';
+  try{
+    const payload = { app:'nomiroku', version:1, exportedAt:new Date().toISOString(), entries };
+    const blob = new Blob([JSON.stringify(payload)], {type:'application/json'});
+    const file = new File([blob], backupFileName(), {type:'application/json'});
+    let done = false;
+    // スマホでは共有シート（ファイルに保存／AirDrop／LINE など）を使う
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      try{
+        await navigator.share({files:[file], title:'呑み録 バックアップ'});
+        done = true;
+      }catch(e){
+        if(e && e.name === 'AbortError') return;   // 共有シートを閉じただけ（書き出していない）
+        // 共有できなかった場合はダウンロードに切り替える
+      }
+    }
+    if(!done){
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = file.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=> URL.revokeObjectURL(url), 60000);
+    }
+    setLastBackup();
+    updateBackupUI();
+    showToast(`${entries.length}件のバックアップを書き出しました`);
+  }catch(e){
+    showToast('書き出せませんでした（' + describeError(e) + '）');
+  }finally{
+    backupBusy = false;
+    btn.disabled = false; btn.textContent = 'バックアップを書き出す';
+  }
+}
+
+// ファイルの中身は信用せず、1件ずつ検査・整形してから取り込む
+function sanitizeEntry(raw){
+  if(!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id == null ? '' : raw.id);
+  if(!SAFE_ID.test(id)) return null;
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 200) : '';
+  if(!name) return null;
+  const num = (v, lo, hi, dflt)=>{ v = parseInt(v, 10); return isNaN(v) ? dflt : Math.min(hi, Math.max(lo, v)); };
+  const img = v => (typeof v === 'string' && SAFE_IMG.test(v)) ? v : null;
+  const ca = raw.createdAt;
+  return {
+    id, name,
+    type: typeMap[raw.type] ? raw.type : 'other',
+    date: SAFE_DATE.test(raw.date) ? raw.date : todayLocal(),
+    sweet: num(raw.sweet, 1, 5, 3),
+    rating: num(raw.rating, 1, 5, 3),
+    memo: typeof raw.memo === 'string' ? raw.memo.slice(0, 20000) : '',
+    photo: img(raw.photo),
+    thumb: img(raw.thumb),
+    createdAt: (typeof ca === 'string' || typeof ca === 'number') ? String(ca).slice(0, 32) : Date.now().toString()
+  };
+}
+function readFileText(file){
+  return new Promise((resolve, reject)=>{
+    const r = new FileReader();
+    r.onload = ()=> resolve(String(r.result));
+    r.onerror = ()=> reject(r.error || new Error('read error'));
+    r.readAsText(file);
+  });
+}
+
+async function importBackup(file){
+  if(!file || backupBusy) return;
+  backupBusy = true;
+  const btn = document.getElementById('importBtn');
+  btn.disabled = true; btn.textContent = '読み込み中…';
+  const added = [];
+  try{
+    let data;
+    try{ data = JSON.parse(await readFileText(file)); }
+    catch(e){ showToast('このファイルは読み込めません。呑み録のバックアップファイルを選んでください'); return; }
+    if(!data || data.app !== 'nomiroku' || !Array.isArray(data.entries)){
+      showToast('呑み録のバックアップファイルではありません'); return;
+    }
+
+    // 今ある記録は消さない。IDが同じものは「登録済み」としてスキップし、足りないものだけ追加する
+    const have = new Set(entries.map(e=> e.id));
+    const incoming = [];
+    let invalid = 0, existing = 0;
+    for(const raw of data.entries){
+      const e = sanitizeEntry(raw);
+      if(!e){ invalid++; continue; }
+      if(have.has(e.id)){ existing++; continue; }
+      have.add(e.id);
+      incoming.push(e);
+    }
+    if(incoming.length === 0){
+      showToast(existing ? 'すべて登録済みの記録でした（追加なし）' : '読み込める記録がありませんでした');
+      return;
+    }
+
+    try{
+      if(useIDB){
+        for(let i = 0; i < incoming.length; i += 10){          // 写真が大きいので10件ずつ
+          const chunk = incoming.slice(i, i + 10);
+          await dbExec('readwrite', s=> chunk.forEach(e=> s.put(e)), 20000);
+          added.push(...chunk);
+        }
+      } else {
+        localStorage.setItem(STORE_KEY, JSON.stringify(entries.concat(incoming)));
+        added.push(...incoming);
+      }
+    } finally {
+      if(added.length){ entries = entries.concat(added); renderAll(); }
+    }
+    closeSheets();
+    let msg = `${added.length}件を読み込みました`;
+    if(existing) msg += `（登録済み${existing}件はそのまま）`;
+    if(invalid)  msg += `（読み込めない${invalid}件を除く）`;
+    showToast(msg);
+  }catch(e){
+    showToast('読み込めませんでした（' + describeError(e) + '）。もう一度読み込むと、残りだけが追加されます');
+  }finally{
+    backupBusy = false;
+    btn.disabled = false; btn.textContent = 'バックアップを読み込む';
+    document.getElementById('importFile').value = '';
+  }
+}
+
+document.getElementById('backupBtn').addEventListener('click', ()=>{ updateBackupUI(); openSheet(backupSheet); });
+document.getElementById('exportBtn').addEventListener('click', exportBackup);
+document.getElementById('importBtn').addEventListener('click', ()=> document.getElementById('importFile').click());
+document.getElementById('importFile').addEventListener('change', ev=> importBackup(ev.target.files[0]));
 
 init();
 </script>
